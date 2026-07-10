@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>肾脏 IRI 糖萼损伤、修复分支与靶向纳米糖膜治疗示意图</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body{
+    font-family:"Kaiti","STKaiti","Microsoft YaHei",serif;
+    background:#efede6; color:#2a2a2a; min-height:100vh;
+    display:flex; flex-direction:column; align-items:center; padding:18px;
+  }
+  h1{ font-size:22px; margin-bottom:5px; letter-spacing:1px; text-align:center;}
+  .subtitle{ font-size:13px; color:#555; margin-bottom:10px; text-align:center;}
+  .stage-label{ font-size:17px; font-weight:bold; min-height:25px; margin-bottom:6px; text-align:center;}
+  canvas{
+    background:#f7f5ef; border:2px solid #2a2a2a; border-radius:4px;
+    box-shadow:2px 2px 0 rgba(0,0,0,0.18);
+    width:min(1020px,96vw);
+    height:auto;
+  }
+  .timeline{ margin-top:14px; width:1020px; max-width:96vw;
+    display:flex; flex-direction:column; gap:8px;}
+  .day-row{ display:flex; align-items:center; gap:12px;}
+  .day-num{ font-size:20px; font-weight:bold; min-width:130px;}
+  input[type=range]{ flex:1; accent-color:#2a2a2a; height:6px;}
+  .controls{ margin-top:6px; display:flex; gap:10px; flex-wrap:wrap; justify-content:center;}
+  button{
+    background:#f7f5ef; color:#2a2a2a; border:2px solid #2a2a2a;
+    padding:7px 15px; border-radius:4px; cursor:pointer; font-size:13px;
+    font-family:inherit; box-shadow:none;
+  }
+  button:hover{ background:#e0dccf; }
+  button.active{ background:#2a2a2a; color:#f3f0e6; }
+  .legend{ margin-top:13px; display:flex; gap:16px; font-size:13px;
+    flex-wrap:wrap; justify-content:center;}
+  .legend span{ display:flex; align-items:center; gap:5px;}
+  .swatch{ width:22px; height:14px; border:1.5px solid #2a2a2a; display:inline-block;}
+  .desc{ max-width:1020px; margin-top:13px; font-size:13px; line-height:1.75;
+    color:#333; background:rgba(0,0,0,0.04); padding:13px 18px;
+    border:1.5px dashed #2a2a2a; border-radius:4px;}
+  .note{ max-width:1020px; margin-top:9px; font-size:13px; line-height:1.7;
+    color:#444; text-align:left; }
+</style>
+</head>
+<body>
+  <h1>肾脏缺血再灌注损伤（IRI）：糖萼损伤、修复分支与靶向纳米糖膜治疗</h1>
+  <div class="subtitle">上部展示修复成功与失衡修复两种结局；下部展示靶向纳米糖膜治疗的三步流程</div>
+  <div class="stage-label" id="stageLabel"></div>
+  <canvas id="cv" width="1020" height="1030"></canvas>
+
+  <div class="timeline">
+    <div class="day-row">
+      <span class="day-num" id="dayNum">第 0 天</span>
+      <input type="range" id="daySlider" min="0" max="14" step="1" value="0">
+    </div>
+    <div class="controls">
+      <button id="btnPlay" class="active">▶ 自动推进</button>
+      <button data-day="0">基线</button>
+      <button data-day="1">第1天</button>
+      <button data-day="3">第3天</button>
+      <button data-day="7">第7天分叉点</button>
+      <button data-day="10">第10天</button>
+      <button data-day="14">第14天</button>
+    </div>
+    <div class="controls">
+      <button data-mode="both" class="active">双分支概览</button>
+      <button data-mode="success">高亮修复成功</button>
+      <button data-mode="maladaptive">高亮失衡修复</button>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><span class="swatch" style="background:#f3f0e6"></span>糖萼纤维</span>
+    <span><span class="swatch" style="background:#777"></span>红细胞/血流</span>
+    <span><span class="swatch" style="background:#ccc"></span>白细胞黏附</span>
+    <span><span class="swatch" style="background:#444"></span>内皮细胞膜</span>
+    <span><span class="swatch" style="background:linear-gradient(90deg,#cfcfcf 0,#9b9b9b 100%)"></span>靶向纳米糖膜</span>
+    <span><span class="swatch" style="background:repeating-linear-gradient(45deg,#999 0,#999 2px,#f3f0e6 2px,#f3f0e6 6px)"></span>间质纤维化</span>
+  </div>
+
+  <div class="desc" id="desc"></div>
+  <div class="note">
+    说明：本图是机制示意，不代表直接测得的绝对壁面剪切力曲线；纳米糖膜的尺寸仅为可视化放大，不代表真实比例。图中“有效剪切/灌注”综合表示PTC灌注、流速、血管狭窄/稀疏化和血流异质性后的相对趋势。天数切换采用平滑过渡；治疗面板示意在血液中加入糖膜后，对受损糖萼进行填补和重建。
+  </div>
+
+<script>
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+const W=cv.width, H=cv.height;
+const INK='#2a2a2a';
+
+let day=0;
+let targetDay=0;
+let displayDay=0;
+let mode='both', playing=true, playTimer=0, t=0;
+
+function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+function lerp(a,b,t){ return a+(b-a)*t; }
+
+function interp(kf,d){
+  if(d<=kf[0].d) return kf[0].v;
+  if(d>=kf[kf.length-1].d) return kf[kf.length-1].v;
+  for(let i=0;i<kf.length-1;i++){
+    const a=kf[i], b=kf[i+1];
+    if(d>=a.d && d<=b.d){
+      const tt=(d-a.d)/(b.d-a.d);
+      return a.v+(b.v-a.v)*tt;
+    }
+  }
+  return kf[0].v;
+}
+
+const success = {
+  name:'修复成功',
+  densKF:[{d:0,v:1.00},{d:1,v:0.97},{d:3,v:0.95},{d:5,v:0.96},{d:7,v:0.98},{d:10,v:1.00},{d:14,v:1.00}],
+  shearKF:[{d:0,v:1.00},{d:1,v:0.78},{d:3,v:0.86},{d:5,v:0.93},{d:7,v:0.98},{d:10,v:1.00},{d:14,v:1.00}],
+  turbKF:[{d:0,v:0.05},{d:1,v:0.45},{d:3,v:0.28},{d:5,v:0.18},{d:7,v:0.12},{d:10,v:0.08},{d:14,v:0.05}],
+  fibKF:[{d:0,v:0.03},{d:1,v:0.05},{d:3,v:0.07},{d:5,v:0.09},{d:7,v:0.10},{d:10,v:0.08},{d:14,v:0.06}]
+};
+const maladaptive = {
+  name:'失衡修复',
+  densKF:[{d:0,v:1.00},{d:1,v:0.97},{d:3,v:0.95},{d:5,v:0.94},{d:7,v:0.90},{d:10,v:0.72},{d:14,v:0.38}],
+  shearKF:[{d:0,v:1.00},{d:1,v:0.76},{d:3,v:0.82},{d:5,v:0.84},{d:7,v:0.82},{d:10,v:0.65},{d:14,v:0.48}],
+  turbKF:[{d:0,v:0.05},{d:1,v:0.48},{d:3,v:0.34},{d:5,v:0.26},{d:7,v:0.25},{d:10,v:0.45},{d:14,v:0.65}],
+  fibKF:[{d:0,v:0.03},{d:1,v:0.05},{d:3,v:0.08},{d:5,v:0.11},{d:7,v:0.15},{d:10,v:0.38},{d:14,v:0.82}]
+};
+
+function vals(branch,d){
+  return {
+    dens:interp(branch.densKF,d),
+    shear:interp(branch.shearKF,d),
+    turb:interp(branch.turbKF,d),
+    fib:interp(branch.fibKF,d)
+  };
+}
+
+function setDay(d){
+  targetDay=d;
+  day=d;
+  document.getElementById('daySlider').value=d;
+  document.getElementById('dayNum').textContent="第 "+d+" 天";
+  const info=phaseInfo(d);
+  document.getElementById('stageLabel').textContent=info.t;
+  document.getElementById('desc').textContent=info.d;
+}
+function setMode(m){
+  mode=m;
+  document.querySelectorAll('button[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===m));
+}
+
+document.getElementById('daySlider').addEventListener('input',e=>{
+  playing=false;
+  document.getElementById('btnPlay').classList.remove('active');
+  setDay(+e.target.value);
+});
+document.querySelectorAll('button[data-day]').forEach(b=>{
+  b.addEventListener('click',()=>{
+    playing=false;
+    document.getElementById('btnPlay').classList.remove('active');
+    setDay(+b.dataset.day);
+  });
+});
+document.querySelectorAll('button[data-mode]').forEach(b=>{
+  b.addEventListener('click',()=>setMode(b.dataset.mode));
+});
+document.getElementById('btnPlay').addEventListener('click',()=>{
+  playing=true;
+  document.getElementById('btnPlay').classList.add('active');
+  playTimer=0;
+});
+
+function phaseInfo(d){
+  if(d===0) return {t:"共同早期 · 基线：糖萼完整，纤维化低，有效剪切正常",
+    d:"缺血前，PTC内皮糖萼完整，血流较平稳，剪切力感受、NO生成和屏障功能处于基线状态。下方治疗面板中会从健康/轻度受损背景出发，示意靶向纳米糖膜在血液中循环。"};
+  if(d<=3) return {t:"共同早期 · 第1–3天：早期应激，但脱落不显著",
+    d:"1–3天以轻度微循环扰动和炎症启动为主，糖萼总体仍保留，纤维化水平较弱。治疗面板中，靶向纳米糖膜开始在血液中出现，但大规模贴附修复尚不明显。"};
+  if(d<=7) return {t:"共同早期 · 第3–7天：表面修复期，纤维化弱，糖萼脱落不显著",
+    d:"第7天前两条结局共享同一过程：纤维化负荷低，糖萼完整性接近基线。治疗面板示意可在此后或中后期给予靶向纳米糖膜，使其沿血流到达受损内皮表面。"};
+  if(d<=10) return {t:"第7天后分叉 · 修复成功 vs 失衡修复 开始分离",
+    d:"修复成功分支中，灌注和有效剪切逐步恢复，糖萼稳定；失衡修复分支中，低灌注、内皮功能障碍、周细胞/成纤维细胞活化和基质沉积开始放大。治疗面板中，靶向纳米糖膜逐渐附着于内皮表面并填补糖萼缺口。"};
+  return {t:"第14天分支结局 + 治疗示意",
+    d:"修复成功：糖萼维持完整，纤维化低。失衡修复：14天出现强纤维化和显著糖萼脱落。下方治疗面板则示意一种干预思路：在血液中加入靶向纳米糖膜，使其富集、附着并帮助修复受损糖萼，从而改善内皮屏障和微循环。"};
+}
+
+function updateSmoothDay(){
+  const diff = targetDay - displayDay;
+  if(Math.abs(diff) < 0.001){
+    displayDay = targetDay;
+  }else{
+    displayDay += diff * 0.10;
+  }
+}
+
+function drawCompactHeader(){
+  const x=25, y=24, w=970, h=88;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,0.04)';
+  ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle=INK; ctx.lineWidth=1.4; ctx.strokeRect(x,y,w,h);
+
+  ctx.fillStyle=INK;
+  ctx.font='16px serif';
+  ctx.fillText('阶段概览', x+14, y+22);
+  ctx.font='14px serif';
+  ctx.fillText('1–7天：共同早期阶段（纤维化弱，糖萼脱落不显著）', x+14, y+46);
+  ctx.fillText('7–14天：分化为“修复成功”和“失衡修复”两种结局；下方增加“糖膜治疗”动画', x+14, y+70);
+
+  ctx.fillStyle='rgba(243,240,230,0.96)';
+  ctx.fillRect(x+w-290,y+16,260,48);
+  ctx.strokeStyle='rgba(42,42,42,0.45)';
+  ctx.strokeRect(x+w-290,y+16,260,48);
+  ctx.fillStyle=INK;
+  ctx.font='13px serif';
+  let txt='当前查看：共同阶段';
+  if(day>7 && mode==='success') txt='当前查看：修复成功分支';
+  else if(day>7 && mode==='maladaptive') txt='当前查看：失衡修复分支';
+  else if(day>7 && mode==='both') txt='当前查看：双分支并列';
+  ctx.fillText(txt, x+w-270, y+45);
+  ctx.restore();
+}
+
+function drawCharts(){
+  const x=25, y=124, w=970, h=92;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,0.035)';
+  ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle=INK; ctx.lineWidth=1.3; ctx.strokeRect(x,y,w,h);
+  ctx.font='13px serif'; ctx.fillStyle=INK;
+  ctx.fillText('趋势曲线',x+14,y+21);
+  ctx.font='12px serif';
+  ctx.fillText('实线=糖萼完整性',x+14,y+44);
+  ctx.fillText('虚线=有效剪切/灌注',x+14,y+62);
+  ctx.fillText('点线=纤维化负荷',x+14,y+80);
+
+  const chartX=x+205, chartY=y+16, chartW=730, chartH=56;
+
+  function px(d){ return chartX+(d/14)*chartW; }
+  function py(v){ return chartY+chartH-v*chartH; }
+
+  ctx.strokeStyle='rgba(42,42,42,0.5)';
+  ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(chartX,chartY+chartH); ctx.lineTo(chartX+chartW,chartY+chartH); ctx.stroke();
+  [0,7,14].forEach(d=>{
+    ctx.beginPath(); ctx.moveTo(px(d),chartY+chartH-4); ctx.lineTo(px(d),chartY+chartH+4); ctx.stroke();
+    ctx.fillText(d+'d',px(d)-8,chartY+chartH+16);
+  });
+  ctx.setLineDash([3,3]);
+  ctx.beginPath(); ctx.moveTo(px(7),chartY); ctx.lineTo(px(7),chartY+chartH); ctx.stroke();
+  ctx.setLineDash([]);
+
+  function drawMetric(branch, kfName, dash, alpha, yOffset=0){
+    ctx.save();
+    ctx.globalAlpha=alpha;
+    ctx.setLineDash(dash);
+    ctx.lineWidth=1.7;
+    ctx.strokeStyle=INK;
+    ctx.beginPath();
+    for(let d=0;d<=14;d++){
+      const v=interp(branch[kfName],d);
+      const yy=py(v)+yOffset;
+      d===0?ctx.moveTo(px(d),yy):ctx.lineTo(px(d),yy);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const aSucc=(mode==='maladaptive')?0.28:1;
+  const aMal=(mode==='success')?0.28:1;
+
+  drawMetric(success,'densKF',[],aSucc,-2);
+  drawMetric(success,'shearKF',[7,4],aSucc,-2);
+  drawMetric(success,'fibKF',[1,5],aSucc,-2);
+  drawMetric(maladaptive,'densKF',[],aMal,2);
+  drawMetric(maladaptive,'shearKF',[7,4],aMal,2);
+  drawMetric(maladaptive,'fibKF',[1,5],aMal,2);
+
+  const xNow=px(displayDay);
+  ctx.setLineDash([4,4]);
+  ctx.lineWidth=1.2;
+  ctx.beginPath(); ctx.moveTo(xNow,chartY); ctx.lineTo(xNow,chartY+chartH); ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.restore();
+}
+
+function drawPanelBase(branch, x, y, w, h, alpha){
+  const v=vals(branch,displayDay);
+  const dens=v.dens, shear=v.shear, turb=v.turb, fib=v.fib;
+  const headerH=60;
+  const membraneY=y+h-104;
+  const lumenTop=y+headerH;
+
+  ctx.save();
+  ctx.globalAlpha=alpha;
+  ctx.fillStyle='rgba(243,240,230,0.96)';
+  ctx.strokeStyle=INK; ctx.lineWidth=1.7;
+  ctx.fillRect(x,y,w,h); ctx.strokeRect(x,y,w,h);
+
+  ctx.fillStyle='rgba(0,0,0,0.035)';
+  ctx.fillRect(x+1,y+1,w-2,headerH-4);
+  ctx.strokeStyle='rgba(42,42,42,0.25)';
+  ctx.beginPath(); ctx.moveTo(x,y+headerH); ctx.lineTo(x+w,y+headerH); ctx.stroke();
+
+  ctx.font='20px serif'; ctx.fillStyle=INK;
+  ctx.fillText(branch.name, x+16, y+28);
+  ctx.font='13px serif';
+  ctx.fillText('糖萼 '+Math.round(dens*100)+'%   有效剪切 '+Math.round(shear*100)+'%   纤维化 '+Math.round(fib*100)+'%', x+16, y+49);
+
+  ctx.fillStyle='rgba(255,255,255,0.10)';
+  ctx.fillRect(x+1,lumenTop,w-2,membraneY-lumenTop);
+
+  ctx.strokeStyle='rgba(42,42,42,'+(0.10+0.25*shear)+')';
+  ctx.lineWidth=1.15;
+  for(let yy=lumenTop+20; yy<membraneY-18; yy+=24){
+    const ph=(t*38*shear+yy*2)%(w-80);
+    const wob=Math.sin(t*3+yy)*turb*9;
+    ctx.beginPath();
+    ctx.moveTo(x+34+ph,yy+wob);
+    ctx.lineTo(x+34+ph+30+shear*44,yy+wob*0.5);
+    ctx.stroke();
+  }
+
+  for(let i=0;i<6;i++){
+    const row=i%3;
+    const cx=x+45+((t*32*shear+i*86)%(w-90));
+    const cy=lumenTop+30+row*46+Math.sin(t*2+i)*turb*12;
+    if(cy>membraneY-28) continue;
+    ctx.save();
+    ctx.translate(cx,cy);
+    ctx.rotate(Math.sin(t+i)*0.25);
+    ctx.scale(1+turb*0.22,1-turb*0.10);
+    ctx.beginPath(); ctx.arc(0,0,16,0,Math.PI*2);
+    ctx.fillStyle='#777'; ctx.fill();
+    ctx.strokeStyle=INK; ctx.lineWidth=1.4; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,0,7,0,Math.PI*2);
+    ctx.fillStyle='#555'; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-6,-6,5,3,-0.5,0,Math.PI*2);
+    ctx.fillStyle='rgba(255,255,255,0.45)'; ctx.fill();
+    ctx.restore();
+  }
+
+  const mg=ctx.createLinearGradient(0,membraneY,0,membraneY+28);
+  mg.addColorStop(0,'#6a665a'); mg.addColorStop(0.5,'#3a372f'); mg.addColorStop(1,'#605c50');
+  ctx.fillStyle=mg; ctx.fillRect(x,membraneY,w,28);
+  ctx.strokeStyle=INK; ctx.lineWidth=1.4;
+  ctx.beginPath(); ctx.moveTo(x,membraneY); ctx.lineTo(x+w,membraneY); ctx.stroke();
+
+  const fiberSlots=46;
+  for(let i=0;i<fiberSlots;i++){
+    if(i/fiberSlots>dens) continue;
+    const fx=x+14+i*(w-28)/fiberSlots;
+    const len=(33+Math.sin(i*1.7)*8)*dens;
+    const sway=Math.sin(t*1.3+i)*(3+shear*6);
+    ctx.strokeStyle=INK; ctx.lineWidth=1.2;
+    ctx.beginPath();
+    ctx.moveTo(fx,membraneY);
+    ctx.quadraticCurveTo(fx+sway*0.45,membraneY-len*0.55,fx+sway,membraneY-len);
+    ctx.stroke();
+    if(dens>0.70 && i%3===0){
+      ctx.beginPath();
+      ctx.moveTo(fx+sway*0.45,membraneY-len*0.55);
+      ctx.lineTo(fx+sway*0.45+8,membraneY-len*0.80);
+      ctx.stroke();
+    }
+  }
+
+  const shedLevel=clamp((0.75-dens)*2.0,0,1);
+  for(let k=0;k<Math.floor(2+shedLevel*12);k++){
+    if(shedLevel<0.08) break;
+    const sx=x+35+((k*47+t*18*shear)%(w-70));
+    const sy=membraneY-32-Math.sin(k+t)*26;
+    ctx.save();
+    ctx.translate(sx,sy);
+    ctx.rotate(k+t);
+    ctx.strokeStyle='rgba(42,42,42,'+(0.25+0.45*shedLevel)+')';
+    ctx.lineWidth=1.15;
+    ctx.beginPath(); ctx.moveTo(-5,0); ctx.lineTo(0,-4); ctx.lineTo(6,0); ctx.stroke();
+    ctx.restore();
+  }
+
+  const interY=membraneY+28;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x,interY,w,y+h-interY); ctx.clip();
+  ctx.fillStyle='rgba(42,42,42,0.08)';
+  ctx.fillRect(x,interY,w,y+h-interY);
+  ctx.strokeStyle='rgba(42,42,42,'+(0.12+0.58*fib)+')';
+  ctx.lineWidth=0.8+2.4*fib;
+  const gap=44-28*fib;
+  for(let xx=x-60; xx<x+w+60; xx+=gap){
+    ctx.beginPath();
+    ctx.moveTo(xx,interY+12);
+    ctx.quadraticCurveTo(xx+45,interY+40+Math.sin(xx)*10,xx+95,y+h-10);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.font='12px serif';
+  ctx.fillStyle='rgba(42,42,42,0.72)';
+  ctx.fillText('基底膜 / 肾间质：纤维化负荷 '+Math.round(fib*100)+'%',x+12,y+h-13);
+
+  const wbcLevel=clamp((fib-0.20)*1.4+(0.78-dens),0,1);
+  if(wbcLevel>0.1){
+    const count=Math.ceil(wbcLevel*5);
+    for(let k=0;k<count;k++){
+      const wx=x+80+k*((w-160)/Math.max(count-1,1))+Math.sin(t+k)*3;
+      const wy=membraneY-22-Math.sin(k)*4;
+      ctx.beginPath(); ctx.arc(wx,wy,17,0,Math.PI*2);
+      ctx.fillStyle='#ccc'; ctx.fill();
+      ctx.strokeStyle=INK; ctx.lineWidth=1.4; ctx.stroke();
+      ctx.beginPath(); ctx.arc(wx-5,wy-2,5,0,Math.PI*2); ctx.fillStyle='#777'; ctx.fill();
+      ctx.beginPath(); ctx.arc(wx+6,wy+4,5,0,Math.PI*2); ctx.fill();
+      ctx.strokeStyle='rgba(42,42,42,0.68)';
+      ctx.beginPath(); ctx.moveTo(wx-8,wy+15); ctx.lineTo(wx-8,membraneY); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(wx+7,wy+15); ctx.lineTo(wx+7,membraneY); ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  return {dens,shear,turb,fib,membraneY,lumenTop};
+}
+
+function drawNanoCarrier(cx, cy, scale=1, spin=0, attached=false){
+  ctx.save();
+  ctx.translate(cx,cy);
+  ctx.rotate(spin);
+  const s=scale;
+
+  // Nanoscale core: intentionally small and understated
+  ctx.fillStyle = attached ? 'rgba(118,118,118,0.96)' : 'rgba(140,140,140,0.96)';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.75;
+  ctx.beginPath();
+  ctx.arc(0,0,4.0*s,0,Math.PI*2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Dense polysaccharide brush layer: long, fine, flexible glycan chains
+  const nChains = 18;
+  for(let k=0;k<nChains;k++){
+    const a=(Math.PI*2/nChains)*k + Math.sin(t*0.4+k)*0.04;
+    const r0=4.2*s;
+    const r1=(12.5+2.8*Math.sin(k*1.7+t*0.7))*s;
+    const x0=Math.cos(a)*r0, y0=Math.sin(a)*r0;
+    const x1=Math.cos(a+0.18*Math.sin(k))*r1;
+    const y1=Math.sin(a+0.18*Math.sin(k))*r1;
+    const cx1=Math.cos(a+0.35)*8.0*s;
+    const cy1=Math.sin(a+0.35)*8.0*s;
+
+    ctx.strokeStyle='rgba(42,42,42,0.88)';
+    ctx.lineWidth=0.8;
+    ctx.beginPath();
+    ctx.moveTo(x0,y0);
+    ctx.quadraticCurveTo(cx1,cy1,x1,y1);
+    ctx.stroke();
+
+    // terminal sugar residues
+    ctx.fillStyle='rgba(238,238,238,0.98)';
+    ctx.strokeStyle='rgba(42,42,42,0.65)';
+    ctx.lineWidth=0.45;
+    ctx.beginPath();
+    ctx.arc(x1,y1,0.95*s,0,Math.PI*2);
+    ctx.fill();
+    ctx.stroke();
+
+    // small side branch on selected chains to suggest polysaccharide architecture
+    if(k%3===0){
+      const bx=(x0+x1)/2, by=(y0+y1)/2;
+      const ba=a+0.55;
+      const sx=bx+Math.cos(ba)*4.0*s;
+      const sy=by+Math.sin(ba)*4.0*s;
+      ctx.strokeStyle='rgba(42,42,42,0.76)';
+      ctx.beginPath();
+      ctx.moveTo(bx,by);
+      ctx.lineTo(sx,sy);
+      ctx.stroke();
+      ctx.fillStyle='rgba(238,238,238,0.95)';
+      ctx.beginPath();
+      ctx.arc(sx,sy,0.75*s,0,Math.PI*2);
+      ctx.fill();
+    }
+  }
+
+  if(attached){
+    // contact zone: flattened adhesive interface on injured endothelium
+    ctx.strokeStyle='rgba(42,42,42,0.75)';
+    ctx.lineWidth=1.0;
+    ctx.beginPath();
+    ctx.moveTo(-8*s,7*s);
+    ctx.quadraticCurveTo(0,10*s,8*s,7*s);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawTherapySubpanelTitle(title, subtitle, x, y, w){
+  ctx.fillStyle='rgba(243,240,230,0.95)';
+  ctx.strokeStyle='rgba(42,42,42,0.28)';
+  ctx.lineWidth=1.0;
+  ctx.fillRect(x+8,y+8,w-16,38);
+  ctx.strokeRect(x+8,y+8,w-16,38);
+  ctx.fillStyle=INK;
+  ctx.font='16px serif';
+  ctx.fillText(title, x+18, y+24);
+  ctx.font='11px serif';
+  ctx.fillText(subtitle, x+18, y+40);
+}
+
+function drawTherapyMembraneScene(x, y, w, h, dens, shear, turb, fib, stage){
+  const membraneY=y+h-90;
+  const lumenTop=y+52;
+
+  // lumen background
+  ctx.fillStyle='rgba(255,255,255,0.10)';
+  ctx.fillRect(x+1,lumenTop,w-2,membraneY-lumenTop);
+
+  // flow streaks
+  ctx.strokeStyle='rgba(42,42,42,'+(0.10+0.24*shear)+')';
+  ctx.lineWidth=1.1;
+  for(let yy=lumenTop+16; yy<membraneY-14; yy+=22){
+    const ph=(t*36*shear+yy*1.7)%(w-70);
+    const wob=Math.sin(t*2.8+yy)*turb*7;
+    ctx.beginPath();
+    ctx.moveTo(x+26+ph,yy+wob);
+    ctx.lineTo(x+26+ph+24+shear*32,yy+wob*0.5);
+    ctx.stroke();
+  }
+
+  // RBCs
+  for(let i=0;i<4;i++){
+    const row=i%2;
+    const cx=x+40+((t*30*shear+i*92)%(w-72));
+    const cy=lumenTop+30+row*45+Math.sin(t*2+i)*turb*10;
+    ctx.save();
+    ctx.translate(cx,cy);
+    ctx.rotate(Math.sin(t+i)*0.2);
+    ctx.scale(1+turb*0.18,1-turb*0.08);
+    ctx.beginPath(); ctx.arc(0,0,13,0,Math.PI*2);
+    ctx.fillStyle='#777'; ctx.fill();
+    ctx.strokeStyle=INK; ctx.lineWidth=1.2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,0,5.6,0,Math.PI*2);
+    ctx.fillStyle='#555'; ctx.fill();
+    ctx.restore();
+  }
+
+  // membrane
+  const mg=ctx.createLinearGradient(0,membraneY,0,membraneY+24);
+  mg.addColorStop(0,'#6a665a'); mg.addColorStop(0.5,'#3a372f'); mg.addColorStop(1,'#605c50');
+  ctx.fillStyle=mg; ctx.fillRect(x,membraneY,w,24);
+  ctx.strokeStyle=INK; ctx.lineWidth=1.3;
+  ctx.beginPath(); ctx.moveTo(x,membraneY); ctx.lineTo(x+w,membraneY); ctx.stroke();
+
+  // glycocalyx fibers
+  const slots=26;
+  for(let i=0;i<slots;i++){
+    if(i/slots>dens) continue;
+    const fx=x+12+i*(w-24)/slots;
+    const len=(28+Math.sin(i*1.6)*5.5)*dens;
+    const sway=Math.sin(t*1.2+i)*(2.2+shear*4);
+    ctx.strokeStyle=INK; ctx.lineWidth=1.0;
+    ctx.beginPath();
+    ctx.moveTo(fx,membraneY);
+    ctx.quadraticCurveTo(fx+sway*0.45,membraneY-len*0.55,fx+sway,membraneY-len);
+    ctx.stroke();
+    if(dens>0.72 && i%3===0){
+      ctx.beginPath();
+      ctx.moveTo(fx+sway*0.45,membraneY-len*0.55);
+      ctx.lineTo(fx+sway*0.45+6,membraneY-len*0.76);
+      ctx.stroke();
+    }
+  }
+
+  // interstitium fibrosis
+  const interY=membraneY+24;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x,interY,w,y+h-interY); ctx.clip();
+  ctx.fillStyle='rgba(42,42,42,0.07)';
+  ctx.fillRect(x,interY,w,y+h-interY);
+  ctx.strokeStyle='rgba(42,42,42,'+(0.12+0.48*fib)+')';
+  ctx.lineWidth=0.8+1.8*fib;
+  const gap=34-18*fib;
+  for(let xx=x-40; xx<x+w+40; xx+=gap){
+    ctx.beginPath();
+    ctx.moveTo(xx,interY+10);
+    ctx.quadraticCurveTo(xx+30,interY+30+Math.sin(xx)*8,xx+70,y+h-8);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // stage-specific nanocarriers and repair effect
+  if(stage==='infusion'){
+    const cN=10;
+    for(let i=0;i<cN;i++){
+      const cx=x+30+((t*55+i*48)%(w-60));
+      const cy=lumenTop+20+(i%3)*30+Math.sin(t*1.8+i)*8;
+      drawNanoCarrier(cx,cy,0.48+0.04*(i%2),Math.sin(t+i)*0.6,false);
+    }
+  } else if(stage==='adhesion'){
+    // free carriers
+    for(let i=0;i<6;i++){
+      const cx=x+36+((t*42+i*56)%(w-70));
+      const cy=lumenTop+24+(i%2)*36+Math.sin(t*1.9+i)*6;
+      drawNanoCarrier(cx,cy,0.48,Math.sin(t+i)*0.5,false);
+    }
+    // attached carriers
+    const nAttach=8;
+    for(let i=0;i<nAttach;i++){
+      const frac=(i+1)/(nAttach+1);
+      const px=x+16+frac*(w-32)+Math.sin(t+i)*1.4;
+      const py=membraneY-10-Math.sin(t+i)*2;
+      drawNanoCarrier(px,py,0.50,Math.sin(t+i)*0.14,true);
+      ctx.strokeStyle='rgba(42,42,42,0.38)';
+      ctx.setLineDash([2,3]);
+      ctx.beginPath(); ctx.moveTo(px,py-20); ctx.lineTo(px,py-5); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // extra reconstructed fibers
+    for(let i=0;i<8;i++){
+      const frac=(i+1)/9;
+      const fx=x+14+frac*(w-28);
+      const len=28+Math.sin(i*2)*4;
+      ctx.strokeStyle='rgba(42,42,42,0.92)';
+      ctx.lineWidth=1.0;
+      ctx.beginPath();
+      ctx.moveTo(fx,membraneY);
+      ctx.quadraticCurveTo(fx+3,membraneY-len*0.52,fx+4.5,membraneY-len);
+      ctx.stroke();
+    }
+  
+  } else if(stage==='improved'){
+    // residual free nanoglycocalyx carriers in lumen
+    for(let i=0;i<4;i++){
+      const cx=x+34+((t*28+i*70)%(w-68));
+      const cy=lumenTop+28+(i%2)*38+Math.sin(t*1.7+i)*5;
+      drawNanoCarrier(cx,cy,0.42,Math.sin(t+i)*0.3,false);
+    }
+
+    // integrated attached nanoglycocalyx units: keep the same nanocarrier language,
+    // but show them as stably anchored and merging into a rebuilt glycocalyx layer
+    const nAttach=10;
+    for(let i=0;i<nAttach;i++){
+      const frac=(i+1)/(nAttach+1);
+      const px=x+16+frac*(w-32)+Math.sin(t*0.5+i)*0.8;
+      const py=membraneY-10;
+
+      // attached nanoglycocalyx unit
+      drawNanoCarrier(px,py,0.40,Math.sin(t+i)*0.06,true);
+
+      // rebuilt dense glycocalyx brush above the anchored unit
+      for(let b=0;b<4;b++){
+        const off=(b-1.5)*2.8;
+        const topLen=18+2*Math.sin(i+b);
+        ctx.strokeStyle='rgba(42,42,42,0.92)';
+        ctx.lineWidth=0.95;
+        ctx.beginPath();
+        ctx.moveTo(px+off, membraneY-1);
+        ctx.quadraticCurveTo(
+          px+off+1.8*Math.sin(t+i+b),
+          membraneY-topLen*0.55,
+          px+off+2.5*Math.sin(t*0.8+i+b),
+          membraneY-topLen
+        );
+        ctx.stroke();
+
+        // terminal saccharide-like node
+        ctx.fillStyle='rgba(238,238,238,0.96)';
+        ctx.strokeStyle='rgba(42,42,42,0.55)';
+        ctx.lineWidth=0.45;
+        ctx.beginPath();
+        ctx.arc(
+          px+off+2.5*Math.sin(t*0.8+i+b),
+          membraneY-topLen,
+          0.9,
+          0,
+          Math.PI*2
+        );
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // continuous repaired glycocalyx canopy to indicate successful surface reconstruction
+    for(let i=0;i<14;i++){
+      const frac=(i+0.5)/14;
+      const fx=x+14+frac*(w-28);
+      const len=24+2.5*Math.sin(i*1.3);
+      ctx.strokeStyle='rgba(42,42,42,0.88)';
+      ctx.lineWidth=0.90;
+      ctx.beginPath();
+      ctx.moveTo(fx,membraneY);
+      ctx.quadraticCurveTo(
+        fx+2.0*Math.sin(t+i),
+        membraneY-len*0.55,
+        fx+2.8*Math.sin(t*0.6+i),
+        membraneY-len
+      );
+      ctx.stroke();
+    }
+
+    // WBC much less after repair
+    for(let i=0;i<1;i++){
+      const wx=x+w*0.72+Math.sin(t*0.7)*2;
+      const wy=membraneY-18;
+      ctx.beginPath(); ctx.arc(wx,wy,14,0,Math.PI*2);
+      ctx.fillStyle='#ccc'; ctx.fill();
+      ctx.strokeStyle=INK; ctx.lineWidth=1.1; ctx.stroke();
+    }
+  }
+
+}
+
+
+function drawTherapyPanel(x, y, w, h){
+  const inj = vals(maladaptive, displayDay);
+  const therapyProgress = clamp((displayDay-5)/9, 0, 1);
+
+  const stage1 = clamp(therapyProgress/0.33, 0, 1);
+  const stage2 = clamp((therapyProgress-0.25)/0.38, 0, 1);
+  const stage3 = clamp((therapyProgress-0.60)/0.40, 0, 1);
+
+  // derived states for each substep
+  const inf = {
+    dens: inj.dens,
+    shear: inj.shear,
+    turb: inj.turb,
+    fib: inj.fib
+  };
+  const adh = {
+    dens: clamp(lerp(inj.dens, inj.dens+0.30, stage2),0,1),
+    shear: clamp(lerp(inj.shear, inj.shear+0.18, stage2),0,1.1),
+    turb: clamp(lerp(inj.turb, Math.max(inj.turb-0.10,0.10), stage2),0,1),
+    fib: clamp(lerp(inj.fib, Math.max(inj.fib-0.12,0.05), stage2),0,1)
+  };
+  const imp = {
+    dens: clamp(lerp(inj.dens, inj.dens+0.48, stage3),0,1),
+    shear: clamp(lerp(inj.shear, inj.shear+0.30, stage3),0,1.1),
+    turb: clamp(lerp(inj.turb, Math.max(inj.turb-0.22,0.05), stage3),0,1),
+    fib: clamp(lerp(inj.fib, Math.max(inj.fib-0.34,0.06), stage3),0,1)
+  };
+
+  ctx.save();
+  ctx.fillStyle='rgba(243,240,230,0.98)';
+  ctx.strokeStyle=INK; ctx.lineWidth=1.8;
+  ctx.fillRect(x,y,w,h); ctx.strokeRect(x,y,w,h);
+
+  // header
+  ctx.fillStyle='rgba(0,0,0,0.04)';
+  ctx.fillRect(x+1,y+1,w-2,54);
+  ctx.strokeStyle='rgba(42,42,42,0.25)';
+  ctx.beginPath(); ctx.moveTo(x,y+54); ctx.lineTo(x+w,y+54); ctx.stroke();
+
+  ctx.font='21px serif'; ctx.fillStyle=INK;
+  ctx.fillText('治疗板块：靶向纳米糖膜修复受损糖萼', x+16, y+24);
+  ctx.font='13px serif';
+  ctx.fillText('治疗流程：输注 → 黏附修复 → 修复后改善', x+16, y+44);
+  ctx.fillText('当前治疗进度 '+Math.round(therapyProgress*100)+'%', x+w-130, y+44);
+
+  // subpanel layout
+  const gap=14;
+  const subW=(w-gap*4)/3;
+  const subY=y+66;
+  const subH=h-84;
+  const x1=x+gap, x2=x+gap*2+subW, x3=x+gap*3+subW*2;
+
+  // connector arrows
+  ctx.strokeStyle='rgba(42,42,42,0.45)';
+  ctx.lineWidth=1.5;
+  ctx.setLineDash([5,4]);
+  ctx.beginPath(); ctx.moveTo(x1+subW+4, y+95); ctx.lineTo(x2-8, y+95); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x2+subW+4, y+95); ctx.lineTo(x3-8, y+95); ctx.stroke();
+  ctx.setLineDash([]);
+  // arrowheads
+  [[x2-8,y+95],[x3-8,y+95]].forEach(([ax,ay])=>{
+    ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(ax-8,ay-4); ctx.lineTo(ax-8,ay+4); ctx.closePath(); ctx.fillStyle='rgba(42,42,42,0.55)'; ctx.fill();
+  });
+
+  // draw subpanels
+  [
+    [x1,'步骤1：输注','血液中加入靶向纳米糖膜',inf,'infusion',1],
+    [x2,'步骤2：黏附修复','识别受损内皮并贴附填补',adh,'adhesion',1],
+    [x3,'步骤3：修复后改善','纳米糖膜整合、糖萼再建、灌注改善',imp,'improved',1]
+  ].forEach(([sx,title,subtitle,v,stage,alpha], idx)=>{
+    ctx.save();
+    ctx.globalAlpha=alpha;
+    ctx.fillStyle='rgba(255,255,255,0.08)';
+    ctx.strokeStyle=INK; ctx.lineWidth=1.4;
+    ctx.fillRect(sx,subY,subW,subH); ctx.strokeRect(sx,subY,subW,subH);
+    drawTherapySubpanelTitle(title, subtitle, sx, subY, subW);
+    drawTherapyMembraneScene(sx, subY, subW, subH, v.dens, v.shear, v.turb, v.fib, stage);
+    ctx.fillStyle='rgba(42,42,42,0.75)';
+    ctx.font='11px serif';
+    ctx.fillText('糖萼 '+Math.round(v.dens*100)+'%  剪切 '+Math.round(v.shear*100)+'%  纤维化 '+Math.round(v.fib*100)+'%', sx+14, subY+subH-10);
+    ctx.restore();
+  });
+
+  // footer note
+  ctx.fillStyle='rgba(42,42,42,0.74)';
+  ctx.font='12px serif';
+  ctx.fillText('靶向纳米糖膜示意：纳米糖膜由小尺度核心和高密度聚糖刷构成；损伤内皮黏附增强，正常内皮黏附弱或无，贴附后模拟并补充真实糖萼。',x+14,y+h-14);
+  ctx.restore();
+}
+
+function drawSeparatorTitle(text, y){
+  ctx.save();
+  ctx.font='14px serif';
+  ctx.fillStyle='rgba(42,42,42,0.72)';
+  ctx.fillText(text,30,y);
+  ctx.restore();
+}
+
+function draw(){
+  t+=0.03;
+  updateSmoothDay();
+
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#f3f0e6'; ctx.fillRect(0,0,W,H);
+
+  drawCompactHeader();
+  drawCharts();
+  drawSeparatorTitle('中间为分支对照动画：左侧修复成功，右侧失衡修复',238);
+
+  const fadeSucc=(mode==='maladaptive')?0.40:1;
+  const fadeMal=(mode==='success')?0.40:1;
+  drawPanelBase(success,25,250,470,300,fadeSucc);
+  drawPanelBase(maladaptive,525,250,470,300,fadeMal);
+
+  drawSeparatorTitle('下方治疗区：三步展示靶向纳米糖膜的输注、黏附修复、修复后改善示意',574);
+  drawTherapyPanel(25,586,970,405);
+
+  if(playing){
+    playTimer++;
+    if(playTimer>75){
+      playTimer=0;
+      let nd=day+1;
+      if(nd>14) nd=0;
+      setDay(nd);
+    }
+  }
+  requestAnimationFrame(draw);
+}
+
+setDay(0);
+draw();
+</script>
+</body>
+</html>
